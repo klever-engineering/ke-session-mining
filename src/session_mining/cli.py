@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import re
 import sqlite3
@@ -28,15 +29,17 @@ MAX_LINE_BYTES = 2 * 1024 * 1024
 MAX_SESSION_TEXT = 8 * 1024 * 1024
 
 
-def text_of(value: object) -> str:
+def text_of(value: object, depth: int = 0) -> str:
+    if depth > 32:
+        return ""
     if isinstance(value, str):
         return value
     if isinstance(value, list):
-        return "\n".join(text_of(item) for item in value)
+        return "\n".join(text_of(item, depth + 1) for item in value)
     if isinstance(value, dict):
         for key in ("text", "input_text", "output_text", "command", "cmd"):
             if key in value:
-                return text_of(value[key])
+                return text_of(value[key], depth + 1)
     return ""
 
 
@@ -145,7 +148,7 @@ def run(roots: list[Path], output: Path) -> int:
     leads = conn.execute("SELECT session_id, source_label, score, topics, user_text, features_json FROM sessions WHERE score >= 20 ORDER BY score DESC, session_id LIMIT 120").fetchall()
     report = ["# Deterministic session selection", "", f"Session files indexed: {len(paths)}", f"Sessions stored: {len(rows)}", "", "The score is an explainable editorial lead, not a publication decision.", "", "| Rank | Score | Topics | Session | Lead |", "|---:|---:|---|---|---|"]
     for rank, (sid, source, score, topics, user, detail) in enumerate(leads, 1):
-        lead = ' '.join(user.split())[:280].replace("|", "\\|").replace("`", "\\`")
+        lead = html.escape(' '.join(user.split())[:280], quote=False).replace("|", "\\|").replace("`", "\\`")
         report.append(f"| {rank} | {score} | {topics} | `{sid.replace('`', '')}` | {lead} |")
     report_path = output / "selection.md"
     if report_path.is_symlink():

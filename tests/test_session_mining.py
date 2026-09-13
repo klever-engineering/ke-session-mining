@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from session_mining.cli import features, read_session, run
+from session_mining.cli import features, read_session, run, text_of
 
 
 class SessionMiningTests(unittest.TestCase):
@@ -31,6 +31,12 @@ class SessionMiningTests(unittest.TestCase):
             self.assertTrue((output / "corpus.sqlite").exists())
             report = (output / "selection.md").read_text()
             self.assertIn("fixture-context-001", report)
+
+    def test_nested_values_are_bounded(self):
+        value = "safe"
+        for _ in range(40):
+            value = [value]
+        self.assertEqual(text_of(value), "")
 
 
 if __name__ == "__main__":
