@@ -1,10 +1,10 @@
 ---
-name: session-field-note
-description: Extract a source-grounded Field Note draft from a coding-agent session when the user says the session will end or asks to finish the session. Use when the user says "it will end the session", "end this session", or equivalent, and pass the configured drafts path as the destination.
+name: session-article-draft
+description: Extract a source-grounded article draft from a coding-agent session when the user says the session will end or asks to finish the session. Use when the user says "it will end the session", "end this session", or equivalent, and pass the configured drafts path as the destination.
 argument-hint: "drafts-path=<relative path>"
 ---
 
-# Session Field Note
+# Session Article Draft
 
 Create a candidate article from the current coding-agent session before the
 session ends. The destination is configuration, not a guessed location.
@@ -12,10 +12,10 @@ session ends. The destination is configuration, not a guessed location.
 ## Trigger and configuration
 
 Trigger when the user says the session will end, asks to end or finish the
-session, or explicitly requests a Field Note. Require a configured destination:
+session, or explicitly requests an article draft. Require a configured destination:
 
 ```text
-/session-field-note drafts-path=content/drafts/<collection>
+/session-article-draft drafts-path=content/drafts/<collection>
 ```
 
 If the skill is invoked without a destination, ask where drafts should be

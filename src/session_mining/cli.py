@@ -23,6 +23,9 @@ ARTIFACTS = ["readme", "agents.md", "handoff", "receipt", "fixture", "schema", "
 ACTIONS = ["inspect", "narrow", "revise", "preserve", "reproduce", "verify", "compare", "reject", "resume", "stop", "measure"]
 NOISE = ["generate a concise ui title", "you are a helpful assistant", "write a short title"]
 PRIVATE = re.compile(r"(?:/home/[^\s`'\"]+|/media/[^\s`'\"]+|[A-Za-z]:\\[^\s`'\"]+)")
+MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_LINE_BYTES = 2 * 1024 * 1024
+MAX_SESSION_TEXT = 8 * 1024 * 1024
 
 
 def text_of(value: object) -> str:
@@ -86,11 +89,17 @@ def read_session(path: Path) -> tuple[str, str, str]:
     session_id = path.stem
     with path.open(encoding="utf-8", errors="replace") as handle:
         for line in handle:
+            if len(line.encode("utf-8", errors="replace")) > MAX_LINE_BYTES:
+                continue
             try:
                 row = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(row, dict):
+                continue
             payload = row.get("payload") or {}
+            if not isinstance(payload, dict):
+                continue
             if row.get("type") == "session_meta":
                 session_id = str(payload.get("id") or payload.get("session_id") or session_id)
             if row.get("type") not in {"response_item", "event_msg"}:
@@ -101,10 +110,12 @@ def read_session(path: Path) -> tuple[str, str, str]:
                 user.append(text)
             elif role == "assistant":
                 assistant.append(text)
-    return session_id, clean_user("\n\n".join(user)), "\n\n".join(assistant)
+    return session_id, clean_user("\n\n".join(user))[:MAX_SESSION_TEXT], "\n\n".join(assistant)[:MAX_SESSION_TEXT]
 
 
 def run(roots: list[Path], output: Path) -> int:
+    if output.is_symlink():
+        raise ValueError("output directory must not be a symlink")
     output.mkdir(parents=True, exist_ok=True)
     db_path = output / "corpus.sqlite"
     if db_path.exists():
@@ -112,26 +123,30 @@ def run(roots: list[Path], output: Path) -> int:
     conn = sqlite3.connect(db_path)
     conn.executescript("""
     CREATE TABLE sessions (
-      id TEXT PRIMARY KEY, source_label TEXT, user_text TEXT, assistant_text TEXT,
+      id TEXT PRIMARY KEY, session_id TEXT, source_label TEXT, user_text TEXT, assistant_text TEXT,
       score INTEGER, features_json TEXT, topics TEXT, content_sha256 TEXT
     );
     CREATE INDEX idx_sessions_score ON sessions(score DESC);
     """)
     rows: list[tuple] = []
-    paths = sorted(path for root in roots if root.exists() for path in root.rglob("*.jsonl"))
+    paths = sorted(path for root in roots if root.exists() for path in root.rglob("*.jsonl")
+                   if not path.is_symlink() and path.is_file() and path.stat().st_size <= MAX_FILE_BYTES)
     for path in paths:
         try:
             sid, user, assistant = read_session(path)
         except OSError:
             continue
         score, detail, topics = features(user, assistant)
-        rows.append((sid, path.name, user, assistant, score, json.dumps(detail, sort_keys=True), ",".join(topics), hashlib.sha256((user + assistant).encode()).hexdigest()))
-    conn.executemany("INSERT OR REPLACE INTO sessions VALUES (?,?,?,?,?,?,?,?)", rows)
+        record_id = hashlib.sha256(str(path).encode("utf-8")).hexdigest()
+        safe_user, safe_assistant = redact(user), redact(assistant)
+        rows.append((record_id, sid, path.name, safe_user, safe_assistant, score, json.dumps(detail, sort_keys=True), ",".join(topics), hashlib.sha256((safe_user + safe_assistant).encode()).hexdigest()))
+    conn.executemany("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?)", rows)
     conn.commit()
-    leads = conn.execute("SELECT id, source_label, score, topics, user_text, features_json FROM sessions WHERE score >= 20 ORDER BY score DESC, id LIMIT 120").fetchall()
+    leads = conn.execute("SELECT session_id, source_label, score, topics, user_text, features_json FROM sessions WHERE score >= 20 ORDER BY score DESC, session_id LIMIT 120").fetchall()
     report = ["# Deterministic session selection", "", f"Session files indexed: {len(paths)}", f"Sessions stored: {len(rows)}", "", "The score is an explainable editorial lead, not a publication decision.", "", "| Rank | Score | Topics | Session | Lead |", "|---:|---:|---|---|---|"]
     for rank, (sid, source, score, topics, user, detail) in enumerate(leads, 1):
-        report.append(f"| {rank} | {score} | {topics} | `{sid}` | {redact(' '.join(user.split())[:280])} |")
+        lead = ' '.join(user.split())[:280].replace("|", "\\|").replace("`", "\\`")
+        report.append(f"| {rank} | {score} | {topics} | `{sid.replace('`', '')}` | {lead} |")
     (output / "selection.md").write_text("\n".join(report) + "\n", encoding="utf-8")
     conn.close()
     return len(rows)
