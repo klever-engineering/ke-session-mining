@@ -1,0 +1,5 @@
+{"type":"session_meta","payload":{"id":"fixture-context-001"}}
+{"type":"response_item","payload":{"role":"user","content":"Prepare a repository map and a bounded prompt for the coding agent."}}
+{"type":"response_item","payload":{"role":"assistant","content":"I inspected the entry points and wrote a handoff."}}
+{"type":"response_item","payload":{"role":"user","content":"The first attempt failed because the context was incomplete. Revise the instructions and verify with a test."}}
+{"type":"response_item","payload":{"role":"assistant","content":"The revised prompt includes an acceptance criterion. The test passed."}}
