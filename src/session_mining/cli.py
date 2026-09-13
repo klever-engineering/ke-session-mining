@@ -129,7 +129,7 @@ def run(roots: list[Path], output: Path) -> int:
     CREATE INDEX idx_sessions_score ON sessions(score DESC);
     """)
     rows: list[tuple] = []
-    paths = sorted(path for root in roots if root.exists() for path in root.rglob("*.jsonl")
+    paths = sorted(path for root in roots if root.exists() and not root.is_symlink() for path in root.rglob("*.jsonl")
                    if not path.is_symlink() and path.is_file() and path.stat().st_size <= MAX_FILE_BYTES)
     for path in paths:
         try:
@@ -147,7 +147,10 @@ def run(roots: list[Path], output: Path) -> int:
     for rank, (sid, source, score, topics, user, detail) in enumerate(leads, 1):
         lead = ' '.join(user.split())[:280].replace("|", "\\|").replace("`", "\\`")
         report.append(f"| {rank} | {score} | {topics} | `{sid.replace('`', '')}` | {lead} |")
-    (output / "selection.md").write_text("\n".join(report) + "\n", encoding="utf-8")
+    report_path = output / "selection.md"
+    if report_path.is_symlink():
+        report_path.unlink()
+    report_path.write_text("\n".join(report) + "\n", encoding="utf-8")
     conn.close()
     return len(rows)
 
