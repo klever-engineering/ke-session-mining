@@ -1,95 +1,65 @@
 # Session Mining Lab
 
-Deterministic tooling for mining coding-agent sessions for reusable engineering
-lessons and editorial leads.
+I built Session Mining Lab to find reusable engineering lessons in coding-agent sessions. The Python CLI reads local JSONL logs, stores redacted text and scoring details in SQLite, and writes a ranked Markdown shortlist for human review.
 
-This repository is staged beside an article while the method evolves. It is
-generic enough to use with any local coding-agent session store when the caller
-supplies the input path.
+Built by [Alián Rigñack](https://github.com/arignack).
 
-## What it does
+## Try it with the included fixture
 
-The pipeline:
-
-1. reads JSONL session stores supplied on the command line;
-2. extracts user, assistant, and tool messages by role;
-3. removes common harness envelopes and redacts obvious private material;
-4. stores redacted normalized records in SQLite;
-5. scores topic, evidence, artifact, action, and problem-to-verification signals;
-6. writes explainable shortlist and editorial-lead reports.
-
-The selector is deterministic. It does not use a language model to decide
-which sessions are valuable. Language generation may be used after selection
-to draft an article from reviewed evidence.
-
-## Quick start
-
-Requires Python 3.10 or newer and the standard library only.
+Use Python 3.10+ and a Bash-compatible shell. The demo runs from a fresh checkout with the Python standard library and writes its results to a temporary directory.
 
 ```bash
-python3 -m session_mining.cli \
-  --input-root ./tests/fixtures \
-  --output-dir ./var/example-run
-python3 -m unittest discover -s tests -v
-```
+git clone https://github.com/klever-engineering/ke-session-mining.git
+cd ke-session-mining
 
-The input root may contain any number of `.jsonl` files. Paths are supplied by
-the caller and are never embedded in the code or reports as machine-specific
-defaults.
-
-## Evidence boundary
-
-The score identifies editorial leads. It does not prove that a session contains
-a durable lesson or that a proposed technique works. Review the source record,
-confirm the claim, and record what was observed, measured, assumed, unknown,
-and still requires validation.
-
-The default SQLite and Markdown outputs contain redacted text, but pattern
-redaction is not a secret scanner. Run against a deliberately selected input
-root, inspect outputs before sharing, and use synthetic fixtures or a separately
-reviewed redacted export for public examples.
-
-## Build notes
-
-The implementation uses Python's standard library and has no runtime network or
-shell execution path. Reproduce the example from the repository root:
-
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
+demo_dir=$(mktemp -d)
 PYTHONPATH=src python3 -m session_mining.cli \
   --input-root ./tests/fixtures \
-  --output-dir ./var/example-run
+  --output-dir "$demo_dir"
+cat "$demo_dir/selection.md"
+```
+
+The CLI indexes one session. The shortlist ranks `fixture-context-001` first. The sample shows a failed attempt caused by incomplete context, followed by revised instructions and a passing test.
+
+The demo writes two files:
+
+- `selection.md` lists the ranked leads with a score, topic tags, session ID, and a short excerpt.
+- `corpus.sqlite` stores redacted user and assistant text, topic tags, and the feature counts behind each score.
+
+## How it works
+
+1. **Parse.** Extract user and assistant messages from Codex-style JSONL and remove common harness envelopes from user messages.
+2. **Score.** Apply fixed rules for topic terms, evidence of testing or verification, artifacts such as handoffs, and cues that connect a problem to a follow-up action.
+3. **Store and shortlist.** Redact common sensitive strings, write the normalized records and score details to SQLite, and export the highest-ranked leads to Markdown.
+
+Selection runs locally and uses the same scoring rules on every run. Review the source evidence and reproduce the result before treating a shortlisted lead as a reusable lesson.
+
+## Use your own session logs
+
+Replace `./tests/fixtures` with the directory you want to scan and use a fresh output directory outside the input tree. The tool searches for regular JSONL files, skips symlinked inputs, and applies a file-size limit.
+
+The SQLite database and Markdown report can still contain sensitive excerpts after pattern-based redaction. Review both before sharing them. Use synthetic fixtures or a reviewed redacted export for public examples. See the [security policy](SECURITY.md).
+
+## Development
+
+```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-For a local session store, replace `./tests/fixtures` with the intended
-directory. Keep the output directory outside the input tree when practical.
-The tool indexes only regular JSONL files up to its configured size limit and
-skips symlinked inputs.
+- [Source code](src/session_mining/) contains the parser, scoring rules, storage, and CLI.
+- [Tests and synthetic fixtures](tests/) cover parsing, scoring, redaction, and report generation.
+- [Architecture](docs/architecture.md) and [experiments](experiments/README.md) describe design decisions and repeatable runs.
+- The [session-end extraction skill](skill/SKILL.md) describes how to turn reviewed evidence into article leads.
 
-## Codex setup prompt
-
-```text
-Use this repository as a local session-mining utility. Read its README.md and
-SECURITY.md first. Install it only in an isolated environment, then run the
-standard-library tests. To scan a session store, pass its explicit directory as
---input-root and a separate scratch directory as --output-dir. Do not scan a
-broader directory than necessary. Inspect corpus.sqlite and selection.md for
-private data before sharing them. Treat the deterministic score as an editorial
-lead, not proof of a durable lesson. Use a separate review step to validate
-claims before drafting or publishing content.
-```
-
-## Layout
+<details>
+<summary>Codex setup prompt</summary>
 
 ```text
-src/session_mining/   parser, normalization, scoring, and CLI
-tests/                standard-library tests and synthetic fixtures
-docs/                 design and reproducibility notes
-experiments/          repeatable experiment manifests
-skill/                session-end article extraction skill
+Use this repository as a local session-mining utility. Read README.md and
+SECURITY.md first. Run the standard-library tests from the checkout. Pass the
+intended session directory via --input-root and a fresh scratch directory via
+--output-dir. Inspect corpus.sqlite and selection.md before sharing. Validate
+the source evidence before drafting or publishing from a shortlisted lead.
 ```
 
-See [docs/architecture.md](docs/architecture.md), [SECURITY.md](SECURITY.md),
-and [skill/SKILL.md](skill/SKILL.md) before adapting the pipeline.
+</details>
